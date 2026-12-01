@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PillDownloader — Portada</title>
+<style>
+  :root { --bg:#0b1020; --fg:#e8ecff; --muted:#a7b0d8; --accent:#7c5cff; --accent2:#3dd6f5; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Segoe UI,Inter,Arial,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6}
+  .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem;background:radial-gradient(ellipse at top,#1a1f3a 0%,#0b1020 70%)}
+  .hero img{max-width:100%;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5);margin-bottom:2rem}
+  h1{font-size:3rem;margin:.5rem 0}
+  p.lead{color:var(--muted);max-width:720px;font-size:1.2rem}
+  .badges{display:flex;gap:.75rem;flex-wrap:wrap;justify-content:center;margin:1.5rem 0}
+  .badge{padding:.4rem 1rem;border-radius:999px;font-weight:600;font-size:.85rem}
+  .b1{background:var(--accent);color:#fff}
+  .b2{background:var(--accent2);color:#0b1020}
+  .b3{background:#22c55e;color:#0b1020}
+  .b4{background:#f59e0b;color:#0b1020}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.5rem;max-width:1100px;margin:3rem auto;padding:0 2rem}
+  .card{background:#121733;border:1px solid #262b55;border-radius:14px;padding:1.5rem}
+  .card h3{margin-bottom:.5rem;color:var(--accent2)}
+  footer{text-align:center;padding:2rem;color:var(--muted);font-size:.9rem}
+  a{color:var(--accent2);text-decoration:none}
+</style>
+</head>
+<body>
+  <section class="hero">
+    <img src="cover.svg" alt="PillDownloader cover" />
+    <h1>PillDownloader</h1>
+    <p class="lead">Aplicación de escritorio para descargar audio (MP3) y video (MP4) de YouTube y más de 100 plataformas de streaming, con preview, listas de reproducción, reintentos y cancelación.</p>
+    <div class="badges">
+      <span class="badge b1">Tauri v2</span>
+      <span class="badge b2">React + TypeScript</span>
+      <span class="badge b3">Rust + yt-dlp</span>
+      <span class="badge b4">v0.3.6</span>
+    </div>
+    <p><a href="https://github.com/zerumen82/PILLDOWNLOADER">github.com/zerumen82/PILLDOWNLOADER</a></p>
+  </section>
+  <section class="grid">
+    <div class="card"><h3>🎵 Audio y video</h3><p>MP3 (audio-quality 0) y MP4 (H.264+AAC) reproducibles en el reproductor integrado.</p></div>
+    <div class="card"><h3>🖼️ Preview</h3><p>Miniatura y título automáticos al pegar la URL, antes de descargar.</p></div>
+    <div class="card"><h3>📋 Listas</h3><p>Detecta playlists, muestra títulos, duración y miniatura; rango Desde/Hasta.</p></div>
+    <div class="card"><h3>🔁 Reintentos</h3><p>Reintento automático de elementos fallidos; botón para reintentar solo los fallidos.</p></div>
+    <div class="card"><h3>⏹️ Cancelación</h3><p>Cancela la descarga en curso y limpia archivos parciales.</p></div>
+    <div class="card"><h3>🧹 Limpiar</h3><p>Vacía URL, preview, lista, logs, progreso y reproductor conservando destino.</p></div>
+  </section>
+  <footer>PillDownloader · escritorio oscuro · MIT License</footer>
+</body>
+</html>
+" filePath="D:\PROJECTS\PILLDOWNLOADRER\docs\index.html"

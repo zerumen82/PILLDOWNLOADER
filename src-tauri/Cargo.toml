@@ -1,0 +1,27 @@
+[package]
+name = "pilldownloader"
+version = "0.3.6"
+description = "PillDownloader - escritorio de audio y video de streaming"
+authors = ["PillDownloader"]
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "pilldownloader_lib"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol", "protocol-asset"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }

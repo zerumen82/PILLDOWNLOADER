@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-playlist-entries"
+description = "Enables the playlist_entries command without any pre-configured scope."
+commands.allow = ["playlist_entries"]
+
+[[permission]]
+identifier = "deny-playlist-entries"
+description = "Denies the playlist_entries command without any pre-configured scope."
+commands.deny = ["playlist_entries"]

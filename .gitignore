@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build outputs
+src-tauri/target/
+src-tauri/dist/
+frontend/dist/
+dist/
+
+# Tauri gen
+src-tauri/gen/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Rust
+Cargo.lock.bak
+" filePath="D:\PROJECTS\PILLDOWNLOADRER\.gitignore"
