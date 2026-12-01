@@ -144,6 +144,6 @@ MIT — ver `Cargo.toml`.
 ---
 
 <p align="center">
-  Hecho con ❤️ · <a href="https://github.com/zerumen82/PILLDOWNLOADER">zerumen82/PILLDOWNLOADER</a>
+  <a href="https://github.com/zerumen82/PILLDOWNLOADER">zerumen82/PILLDOWNLOADER</a>
 </p>
 " filePath="D:\PROJECTS\PILLDOWNLOADRER\README.md"
