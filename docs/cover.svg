@@ -39,7 +39,7 @@
     <rect x="330" y="0" width="150" height="34" rx="17" fill="#22c55e" opacity="0.9"/>
     <text x="405" y="22" text-anchor="middle" font-family="Segoe UI, Arial" font-size="15" font-weight="600" fill="#0b1020">Rust + yt-dlp</text>
     <rect x="495" y="0" width="120" height="34" rx="17" fill="#f59e0b" opacity="0.9"/>
-    <text x="555" y="22" text-anchor="middle" font-family="Segoe UI, Arial" font-size="15" font-weight="600" fill="#0b1020">v0.3.6</text>
+    <text x="555" y="22" text-anchor="middle" font-family="Segoe UI, Arial" font-size="15" font-weight="600" fill="#0b1020">v0.3.7</text>
   </g>
   <!-- wave -->
   <path d="M0 360 C150 330 300 390 450 360 S750 330 900 360 S1050 390 1200 360 L1200 420 L0 420 Z" fill="url(#accent)" opacity="0.25"/>

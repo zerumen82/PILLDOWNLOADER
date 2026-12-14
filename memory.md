@@ -1,3 +1,34 @@
+## 2026-12-14 (XHamster `No video formats found` + selector de calidad)
+- Reporte del usuario: `ERROR: [XHamster] xh6oMpi: No video formats found!`
+  (codigo 1). Pidio ademas poder elegir la calidad, con un valor
+  predefinido pero con opcion de cambio.
+- Causa raiz probada: no era la app. XHamster cambio su cifrado
+  (yt-dlp#18209: todos los formatos "invalid ciphertext") y el arreglo
+  (#18213, fusionado 2026-12-09) solo llego en la estable 2026.12.12.
+  La maquina tenia yt-dlp 2026.11.23. Reproducido fuera de la app con
+  `-F` sobre `xh6oMpi` y otro video: mismo error antes del arreglo.
+- Arreglo (con aprobacion expresa): `python -m pip install -U
+  "yt-dlp[default]"` -> yt-dlp 2026.12.12 + yt-dlp-ejs 0.9.0. Despues,
+  `-F` sobre `xh6oMpi` lista formatos hasta 1080p. OJO: este solo
+  arreglo ya desbloquea XHamster en el ejecutable 0.3.6 instalado.
+- Spec nueva `spec/10-calidad.md`. Backend (`lib.rs`): `download` acepta
+  `quality` y `video_format_selector` traduce el preset: `best`/vacio =
+  selector historico exacto (`BEST_VIDEO_SELECTOR`); `2160|1080|720|480|360`
+  = mismo selector con `[height<=N]` y el `best` como ultimo recurso;
+  otro valor -> error antes de lanzar yt-dlp. En MP3 se ignora.
+- Frontend (`App.tsx`): selector Calidad solo en modo MP4, por defecto
+  "Mejor (predefinido)"; se conserva al pulsar Limpiar.
+- Verificacion real: `--simulate` sobre `xh6oMpi` elige 1080p con `best`,
+  720 con tope 720 y 240 con tope 360. Descarga real con los argumentos
+  del backend y tope 720: MP4 h264 de 720p, 154,6 s, 25,7 MB (ffprobe).
+  `cargo test` PASS (6 tests, 3 nuevos de calidad), `cargo check` PASS,
+  `tsc --noEmit` PASS, `vite build` PASS.
+- No verificado: la UI en pantalla (el exe release arranca y sigue vivo).
+- Version 0.3.7 en package.json, frontend/package.json, Cargo.toml,
+  tauri.conf.json (version y titulo), badge del README y portada docs.
+  Instalador: `src-tauri/target/release/bundle/nsis/PillDownloader_0.3.7_x64-setup.exe`
+  (3,12 MB), `npx tauri build` PASS.
+
 ## 2026-11-28 (0.3.6: botón Limpiar + versión)
 - Versión subida a 0.3.6 en package.json, frontend/package.json, Cargo.toml, tauri.conf.json y título de ventana.
 - Instalador: `src-tauri/target/release/bundle/nsis/PillDownloader_0.3.6_x64-setup.exe`.

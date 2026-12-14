@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/zerumen82/PILLDOWNLOADER"><img alt="repo" src="https://img.shields.io/badge/github-zerumen82%2FPILLDOWNLOADER-7c5cff?logo=github" /></a>
-  <img alt="version" src="https://img.shields.io/badge/version-0.3.6-f59e0b" />
+  <img alt="version" src="https://img.shields.io/badge/version-0.3.7-f59e0b" />
   <img alt="tauri" src="https://img.shields.io/badge/Tauri-v2-3dd6f5" />
   <img alt="react" src="https://img.shields.io/badge/React-18-61dafb?logo=react" />
   <img alt="rust" src="https://img.shields.io/badge/Rust-stable-dea584?logo=rust" />

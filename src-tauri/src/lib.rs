@@ -286,6 +286,35 @@ fn kill_process_tree(pid: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Default (best) video selector: prefer H.264 + AAC in MP4 for broad
+/// webview playback compatibility, then any best-video+audio, then best single.
+const BEST_VIDEO_SELECTOR: &str =
+    "bv*[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/bv*+ba/b";
+
+/// Heights offered by the quality preset selector (spec/10-calidad.md).
+const QUALITY_HEIGHTS: [u32; 5] = [2160, 1080, 720, 480, 360];
+
+/// Translate a quality preset into a yt-dlp format selector. `None`, empty or
+/// `best` keeps the historical best-quality behaviour; a height preset caps
+/// the branches at that height and falls back to the best selector last, so a
+/// video with nothing below the cap still downloads instead of failing.
+fn video_format_selector(quality: Option<&str>) -> Result<String, String> {
+    let q = quality.unwrap_or("").trim().to_ascii_lowercase();
+    if q.is_empty() || q == "best" {
+        return Ok(BEST_VIDEO_SELECTOR.to_string());
+    }
+    match q.parse::<u32>() {
+        Ok(height) if QUALITY_HEIGHTS.contains(&height) => Ok(format!(
+            "bv*[vcodec^=avc1][ext=mp4][height<={height}]+ba[acodec^=mp4a][ext=m4a]\
+             /bv*[height<={height}]+ba/b[height<={height}]/{BEST_VIDEO_SELECTOR}"
+        )),
+        _ => Err(format!(
+            "Calidad invalida: '{}' (usa best, 2160, 1080, 720, 480 o 360)",
+            q
+        )),
+    }
+}
+
 /// Build the yt-dlp download range selector, e.g. `5-20`.
 fn playlist_range_args(start: Option<u64>, end: Option<u64>) -> Result<Option<String>, String> {
     let start = start.filter(|v| *v > 0);
@@ -410,6 +439,7 @@ async fn download<R: tauri::Runtime>(
     control: tauri::State<'_, DownloadControl>,
     url: String,
     kind: String,
+    quality: Option<String>,
     dest: Option<String>,
     playlist: Option<bool>,
     start: Option<u64>,
@@ -514,8 +544,7 @@ async fn download<R: tauri::Runtime>(
         args.push("0".to_string());
     } else {
         args.push("-f".to_string());
-        // Prefer H.264 + AAC in MP4 for broad webview playback compatibility.
-        args.push("bv*[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/bv*+ba/b".to_string());
+        args.push(video_format_selector(quality.as_deref())?);
         args.push("--merge-output-format".to_string());
         args.push("mp4".to_string());
     }
@@ -536,11 +565,21 @@ async fn download<R: tauri::Runtime>(
         Some(1)
     };
 
+    let quality_suffix = if kind.eq_ignore_ascii_case("video") {
+        match quality.as_deref().map(|q| q.trim()).filter(|q| !q.is_empty() && *q != "best") {
+            Some(q) => format!(", calidad <={}p", q),
+            None => String::new(),
+        }
+    } else {
+        String::new()
+    };
+
     let _ = app.emit(
         "log",
         format!(
-            "Iniciando descarga ({}{})...",
+            "Iniciando descarga ({}{}{})...",
             if kind.eq_ignore_ascii_case("video") { "video" } else { "audio" },
+            quality_suffix,
             if !selected.is_empty() {
                 format!(", {} elemento(s) seleccionado(s)", selected.len())
             } else if let Some(range) = range.as_ref() {
@@ -916,6 +955,31 @@ mod tests {
     #[test]
     fn decode_output_keeps_utf8() {
         assert_eq!(decode_output("Arcángel".as_bytes()), "Arcángel");
+    }
+
+    #[test]
+    fn quality_best_keeps_historical_selector() {
+        for q in [None, Some(""), Some("best"), Some(" BEST ")] {
+            assert_eq!(video_format_selector(q).unwrap(), BEST_VIDEO_SELECTOR);
+        }
+    }
+
+    #[test]
+    fn quality_height_caps_and_falls_back_to_best() {
+        let s = video_format_selector(Some("720")).unwrap();
+        assert!(s.contains("[height<=720]"), "{}", s);
+        assert!(s.ends_with(BEST_VIDEO_SELECTOR), "{}", s);
+        for h in QUALITY_HEIGHTS {
+            let s = video_format_selector(Some(&h.to_string())).unwrap();
+            assert!(s.contains(&format!("[height<={}]", h)), "{}", s);
+        }
+    }
+
+    #[test]
+    fn quality_rejects_unknown_presets() {
+        for q in ["999", "720p", "high", "-720"] {
+            assert!(video_format_selector(Some(q)).is_err(), "{}", q);
+        }
     }
 
     #[test]

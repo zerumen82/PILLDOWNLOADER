@@ -4,6 +4,17 @@ import { listen } from "@tauri-apps/api/event";
 
 type Kind = "audio" | "video";
 
+type Quality = "best" | "2160" | "1080" | "720" | "480" | "360";
+
+const QUALITY_OPTIONS: { value: Quality; label: string }[] = [
+  { value: "best", label: "Mejor (predefinido)" },
+  { value: "2160", label: "2160p (4K)" },
+  { value: "1080", label: "1080p" },
+  { value: "720", label: "720p" },
+  { value: "480", label: "480p" },
+  { value: "360", label: "360p" },
+];
+
 interface PlaylistEntry {
   index: number;
   title: string;
@@ -30,6 +41,7 @@ function parseIndex(value: string): number | null {
 interface State {
   url: string;
   kind: Kind;
+  quality: Quality;
   status: "idle" | "downloading" | "done" | "error";
   message: string;
   filePath: string | null;
@@ -55,6 +67,7 @@ interface State {
 const initialState: State = {
   url: "",
   kind: "audio",
+  quality: "best",
   status: "idle",
   message: "",
   filePath: null,
@@ -242,6 +255,7 @@ export default function App() {
       const result = await invoke<{ files: string[]; failed: number; failed_ids: string[] }>("download", {
         url,
         kind: state.kind,
+        quality: state.kind === "video" ? state.quality : null,
         dest: state.destFolder,
         playlist: wholeList,
         start,
@@ -273,7 +287,7 @@ export default function App() {
       }
       setState((prev) => ({ ...prev, status: "error", message: text, progress: null }));
     }
-  }, [state.url, state.kind, state.destFolder, state.previewPlaylist, state.downloadPlaylist, state.playlistEntries, state.previewPlaylistCount, state.rangeStart, state.rangeEnd, state.retries]);
+  }, [state.url, state.kind, state.quality, state.destFolder, state.previewPlaylist, state.downloadPlaylist, state.playlistEntries, state.previewPlaylistCount, state.rangeStart, state.rangeEnd, state.retries]);
 
   const cancel = useCallback(async () => {
     try {
@@ -304,7 +318,7 @@ export default function App() {
       }
     }
     previewSeq.current += 1;
-    setState((prev) => ({ ...initialState, destFolder: prev.destFolder }));
+    setState((prev) => ({ ...initialState, destFolder: prev.destFolder, quality: prev.quality }));
   }, [state.status]);
 
   const src = state.filePath ? convertFileSrc(state.filePath) : null;
@@ -342,6 +356,26 @@ export default function App() {
             MP4
           </button>
         </div>
+        {state.kind === "video" ? (
+          <div className="range-row">
+            <label>
+              Calidad
+              <select
+                value={state.quality}
+                disabled={state.status === "downloading"}
+                onChange={(event) =>
+                  setState((prev) => ({ ...prev, quality: event.target.value as Quality }))
+                }
+              >
+                {QUALITY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
         <div className="choices">
           <button onClick={chooseFolder} disabled={state.status === "downloading"}>
             Elegir carpeta de destino
