@@ -1,3 +1,39 @@
+## 2026-12-15 (0.3.8: auditoria de calidad + instalada sobre 0.3.6)
+- Pedido del usuario: descargar MP4 o MP3 eligiendo calidad si esta
+  disponible, revisar posibles errores y comprobar si la version
+  instalada era la ultima.
+- Version instalada NO era la ultima: registro/exe en 0.3.6 (29/11);
+  la 0.3.7 (selector de calidad) estaba construida sin instalar. yt-dlp
+  2026.12.12 = ultima en PyPI (consultado en vivo); ffmpeg 9.0.2 y node
+  v26.2.0 presentes.
+- Spec nueva `spec/11-auditoria-calidad.md`. Fixes aprobados por el
+  usuario (opcion recomendada del plan): `parse_kind` valida
+  audio/mp3/video/mp4; `resolve_ytdlp` elige el candidato de mayor
+  version (comparacion numerica) y `download` registra la elegida;
+  preflight ffmpeg (error claro) y node (aviso en el registro); aviso
+  post-descarga con ffprobe si el archivo real supera el tope pedido
+  (el fallback de spec/10 antes descargaba la mejor calidad sin
+  avisar); `decode_output` tambien en preview/listado; timeouts de
+  60/120 s; `recent_media_files` solo extensiones multimedia y
+  tamano > 0. Frontend: `preview` devuelve `PreviewInfo`, se recuerda
+  la URL previsualizada y `download` espera al preview si la URL
+  difiere (cierra la carrera blur->clic con listas de reproduccion).
+- Verificacion real: `cargo test` PASS (9 tests, 3 nuevos), `tsc
+  --noEmit` PASS, `vite build` PASS, `npx tauri build` PASS.
+  Selector con `--simulate` sobre aqz-KE-bpKQ: best -> 1080, tope
+  720 -> 720, tope 360 -> 360. Descarga real de 8 s: MP4 640x360
+  (ffprobe height=360, 8,03 s) y MP3 (8,0 s, sin pista de video).
+  Instalador 0.3.8 en silencio: registro DisplayVersion 0.3.8, exe
+  FileVersion 0.3.8, arranque OK (titulo "PillDownloader v0.3.8",
+  proceso cerrado tras la prueba).
+- No verificado: la UI en pantalla (selector visible al elegir MP4)
+  ni el aviso de fallback con un video real sin formato bajo el tope
+  (el parseo ffprobe va cubierto por test unitario).
+- Version 0.3.8 en package.json, frontend/package.json, Cargo.toml,
+  tauri.conf.json (version y titulo), badge del README (specs 01..11).
+  Instalador: `src-tauri/target/release/bundle/nsis/PillDownloader_0.3.8_x64-setup.exe`.
+  Cambios sin commitear.
+
 ## 2026-12-14 (XHamster `No video formats found` + selector de calidad)
 - Reporte del usuario: `ERROR: [XHamster] xh6oMpi: No video formats found!`
   (codigo 1). Pidio ademas poder elegir la calidad, con un valor

@@ -23,6 +23,13 @@ interface PlaylistEntry {
   thumbnail: string;
 }
 
+interface PreviewInfo {
+  title: string;
+  thumbnail: string;
+  playlist: boolean;
+  playlist_count: number | null;
+}
+
 function formatDuration(total: number | null): string {
   if (total === null || !Number.isFinite(total) || total <= 0) return "";
   const s = Math.round(total);
@@ -93,6 +100,7 @@ const initialState: State = {
 export default function App() {
   const [state, setState] = useState<State>(initialState);
   const previewSeq = useRef(0);
+  const previewedUrl = useRef("");
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -120,10 +128,11 @@ export default function App() {
     };
   }, []);
 
-  const preview = useCallback(async (value?: string) => {
+  const preview = useCallback(async (value?: string): Promise<PreviewInfo | null> => {
     const url = (value ?? state.url).trim();
     const seq = ++previewSeq.current;
     if (!url) {
+      previewedUrl.current = "";
       setState((prev) => ({
         ...prev,
         previewTitle: null,
@@ -140,7 +149,7 @@ export default function App() {
         previewError: null,
         previewLoading: false,
       }));
-      return;
+      return null;
     }
     setState((prev) => ({
       ...prev,
@@ -154,13 +163,9 @@ export default function App() {
       rangeEnd: "",
     }));
     try {
-      const info = await invoke<{
-        title: string;
-        thumbnail: string;
-        playlist: boolean;
-        playlist_count: number | null;
-      }>("preview", { url });
-      if (seq !== previewSeq.current) return;
+      const info = await invoke<PreviewInfo>("preview", { url });
+      if (seq !== previewSeq.current) return null;
+      previewedUrl.current = url;
       setState((prev) => ({
         ...prev,
         previewTitle: info.title,
@@ -171,17 +176,18 @@ export default function App() {
         entriesLoading: info.playlist,
         previewLoading: false,
       }));
-      if (!info.playlist) return;
+      if (!info.playlist) return info;
       try {
         const entries = await invoke<PlaylistEntry[]>("playlist_entries", { url });
-        if (seq !== previewSeq.current) return;
+        if (seq !== previewSeq.current) return null;
         setState((prev) => ({ ...prev, playlistEntries: entries, entriesLoading: false }));
       } catch (error) {
-        if (seq !== previewSeq.current) return;
+        if (seq !== previewSeq.current) return null;
         setState((prev) => ({ ...prev, playlistEntries: [], entriesLoading: false, entriesError: String(error) }));
       }
+      return info;
     } catch (error) {
-      if (seq !== previewSeq.current) return;
+      if (seq !== previewSeq.current) return null;
       setState((prev) => ({
         ...prev,
         previewTitle: null,
@@ -197,6 +203,7 @@ export default function App() {
         previewError: String(error),
       }));
     }
+    return null;
   }, [state.url]);
 
   const download = useCallback(async (onlyItems?: number[]) => {
@@ -207,7 +214,22 @@ export default function App() {
     }
 
     const items = onlyItems && onlyItems.length > 0 ? onlyItems : null;
-    const wholeList = items !== null || (state.previewPlaylist && state.downloadPlaylist);
+
+    // If this URL was never previewed (paste + immediate click beats the
+    // blur preview), wait for the preview so playlist detection below uses
+    // fresh data instead of stale state.
+    let pvPlaylist = state.previewPlaylist;
+    let pvCount = state.previewPlaylistCount;
+    const freshPreview = previewedUrl.current !== url;
+    if (freshPreview && !items) {
+      const info = await preview(url);
+      if (info) {
+        pvPlaylist = info.playlist;
+        pvCount = info.playlist_count;
+      }
+    }
+    const wholeList =
+      items !== null || (pvPlaylist && (freshPreview || state.downloadPlaylist));
     const start = wholeList && !items ? parseIndex(state.rangeStart) : null;
     let end = wholeList && !items ? parseIndex(state.rangeEnd) : null;
     if (start !== null && end !== null && end < start) {
@@ -222,7 +244,7 @@ export default function App() {
 
     // A range outside the list makes yt-dlp exit cleanly without downloading
     // anything, so reject it here with the real item count instead.
-    const listCount = state.playlistEntries.length || state.previewPlaylistCount || 0;
+    const listCount = state.playlistEntries.length || pvCount || 0;
     if (wholeList && !items && listCount > 0) {
       const from = start ?? 1;
       if (from > listCount) {
@@ -287,7 +309,7 @@ export default function App() {
       }
       setState((prev) => ({ ...prev, status: "error", message: text, progress: null }));
     }
-  }, [state.url, state.kind, state.quality, state.destFolder, state.previewPlaylist, state.downloadPlaylist, state.playlistEntries, state.previewPlaylistCount, state.rangeStart, state.rangeEnd, state.retries]);
+  }, [state.url, state.kind, state.quality, state.destFolder, state.previewPlaylist, state.downloadPlaylist, state.playlistEntries, state.previewPlaylistCount, state.rangeStart, state.rangeEnd, state.retries, preview]);
 
   const cancel = useCallback(async () => {
     try {
@@ -318,6 +340,7 @@ export default function App() {
       }
     }
     previewSeq.current += 1;
+    previewedUrl.current = "";
     setState((prev) => ({ ...initialState, destFolder: prev.destFolder, quality: prev.quality }));
   }, [state.status]);
 

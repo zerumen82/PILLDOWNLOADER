@@ -315,6 +315,74 @@ fn video_format_selector(quality: Option<&str>) -> Result<String, String> {
     }
 }
 
+/// Normalize the frontend `kind`: `true` = audio (MP3), `false` = video (MP4).
+fn parse_kind(kind: &str) -> Result<bool, String> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "audio" | "mp3" => Ok(true),
+        "video" | "mp4" => Ok(false),
+        other => Err(format!("Tipo invalido: '{}' (usa audio o video)", other)),
+    }
+}
+
+/// Numeric parts of a yt-dlp version string (`2026.12.12` -> `[2026, 12, 12]`),
+/// compared numerically so `2026.9.1` sorts below `2026.12.12`.
+fn parse_version(version: &str) -> Vec<u64> {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+fn cmp_version(a: &str, b: &str) -> std::cmp::Ordering {
+    let pa = parse_version(a);
+    let pb = parse_version(b);
+    for i in 0..pa.len().max(pb.len()) {
+        match pa.get(i).cmp(&pb.get(i)) {
+            std::cmp::Ordering::Equal => continue,
+            other => return other,
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+/// True when `program arg` runs and exits successfully (preflight checks).
+fn tool_ok(program: &str, arg: &str) -> bool {
+    base_command(program)
+        .arg(arg)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn parse_probe_height(output: &str) -> Option<u32> {
+    output.trim().lines().next()?.trim().parse().ok()
+}
+
+/// Vertical resolution of the first video stream, via ffprobe when present.
+fn probe_height(path: &str) -> Option<u32> {
+    let output = base_command("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=height",
+            "-of",
+            "csv=p=0",
+            path,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_probe_height(&String::from_utf8_lossy(&output.stdout))
+}
+
 /// Build the yt-dlp download range selector, e.g. `5-20`.
 fn playlist_range_args(start: Option<u64>, end: Option<u64>) -> Result<Option<String>, String> {
     let start = start.filter(|v| *v > 0);
@@ -366,11 +434,20 @@ fn recent_media_files(dir: &std::path::Path, since: std::time::SystemTime) -> Ve
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        if ext.is_empty() || matches!(ext.as_str(), "part" | "ytdl" | "temp" | "tmp") {
+        // Only real media outputs count as downloaded; anything else that
+        // lands in the folder during the run is not ours to claim.
+        if !matches!(
+            ext.as_str(),
+            "mp3" | "mp4" | "m4a" | "webm" | "mkv" | "opus" | "flac" | "wav" | "mov" | "avi"
+                | "3gp"
+        ) {
             continue;
         }
-        let modified = entry
-            .metadata()
+        let metadata = entry.metadata();
+        if metadata.as_ref().map(|m| m.len()).unwrap_or(0) == 0 {
+            continue;
+        }
+        let modified = metadata
             .and_then(|m| m.modified())
             .unwrap_or(std::time::UNIX_EPOCH);
         if modified >= cutoff {
@@ -391,31 +468,39 @@ fn platform() -> String {
     std::env::consts::OS.to_string()
 }
 
-fn resolve_ytdlp() -> Result<(String, Vec<String>), String> {
-    // Try standalone yt-dlp first.
-    if base_command("yt-dlp")
+/// Version reported by one candidate (`yt-dlp --version` or
+/// `python -m yt_dlp --version`), when it runs successfully.
+fn candidate_version(program: &str, pre_args: &[String]) -> Option<String> {
+    let output = base_command(program)
+        .args(pre_args)
         .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-    {
-        return Ok(("yt-dlp".to_string(), vec![]));
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let version = decode_output(&output.stdout).trim().to_string();
+    (!version.is_empty()).then_some(version)
+}
+
+/// Pick the newest yt-dlp available: a stale standalone binary must not win
+/// over a newer pip module (that mismatch broke formats repeatedly).
+fn resolve_ytdlp() -> Result<(String, Vec<String>, Option<String>), String> {
+    let mut candidates: Vec<(String, Vec<String>, String)> = Vec::new();
+    if let Some(v) = candidate_version("yt-dlp", &[]) {
+        candidates.push(("yt-dlp".to_string(), vec![], v));
     }
     for py in ["python", "python3"] {
-        let ok = base_command(py)
-            .args(["-m", "yt_dlp", "--version"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if ok {
-            return Ok((py.to_string(), vec!["-m".to_string(), "yt_dlp".to_string()]));
+        let pre = vec!["-m".to_string(), "yt_dlp".to_string()];
+        if let Some(v) = candidate_version(py, &pre) {
+            candidates.push((py.to_string(), pre, v));
         }
     }
-    Err("yt-dlp no encontrado. Instala yt-dlp (pip install yt-dlp) y asegurate de que python este en PATH.".to_string())
+    candidates.sort_by(|a, b| cmp_version(&a.2, &b.2));
+    match candidates.pop() {
+        Some((program, args, version)) => Ok((program, args, Some(version))),
+        None => Err("yt-dlp no encontrado. Instala yt-dlp (pip install yt-dlp) y asegurate de que python este en PATH.".to_string()),
+    }
 }
 
 fn parse_progress(line: &str) -> Option<f64> {
@@ -451,6 +536,15 @@ async fn download<R: tauri::Runtime>(
     if clean.is_empty() {
         return Err("URL invalida".to_string());
     }
+    let is_audio = parse_kind(&kind)?;
+    let quality_cap: Option<u32> = if is_audio {
+        None
+    } else {
+        quality
+            .as_deref()
+            .and_then(|q| q.trim().parse::<u32>().ok())
+            .filter(|h| QUALITY_HEIGHTS.contains(h))
+    };
     // Explicit playlist positions (e.g. only the items that failed before).
     let selected: Vec<u64> = items
         .unwrap_or_default()
@@ -472,7 +566,18 @@ async fn download<R: tauri::Runtime>(
     };
     std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir error: {}", e))?;
 
-    let (program, base_args) = resolve_ytdlp()?;
+    let (program, base_args, ytdlp_version) = resolve_ytdlp()?;
+
+    // ffmpeg converts to MP3 and merges separate video+audio streams into
+    // MP4; without it every download fails inside yt-dlp with a cryptic
+    // error, so fail here with a clear one instead.
+    if !tool_ok("ffmpeg", "-version") {
+        return Err(
+            "ffmpeg no encontrado en PATH: es necesario para MP3 y para fusionar el MP4. Instala ffmpeg y reintenta."
+                .to_string(),
+        );
+    }
+    let node_ok = tool_ok("node", "--version");
 
     // Relative template + `-P` paths: the final file is named after the video
     // title and moves to `dir`, while intermediate/partial files stay in the
@@ -536,7 +641,7 @@ async fn download<R: tauri::Runtime>(
         args.push(range.clone());
     }
 
-    if kind.eq_ignore_ascii_case("audio") {
+    if is_audio {
         args.push("-x".to_string());
         args.push("--audio-format".to_string());
         args.push("mp3".to_string());
@@ -565,7 +670,7 @@ async fn download<R: tauri::Runtime>(
         Some(1)
     };
 
-    let quality_suffix = if kind.eq_ignore_ascii_case("video") {
+    let quality_suffix = if !is_audio {
         match quality.as_deref().map(|q| q.trim()).filter(|q| !q.is_empty() && *q != "best") {
             Some(q) => format!(", calidad <={}p", q),
             None => String::new(),
@@ -577,8 +682,22 @@ async fn download<R: tauri::Runtime>(
     let _ = app.emit(
         "log",
         format!(
+            "yt-dlp {} ({})",
+            ytdlp_version.as_deref().unwrap_or("version desconocida"),
+            program
+        ),
+    );
+    if !node_ok {
+        let _ = app.emit(
+            "log",
+            "Aviso: node no encontrado en PATH; algunos sitios (p. ej. YouTube) pueden fallar al resolver formatos.",
+        );
+    }
+    let _ = app.emit(
+        "log",
+        format!(
             "Iniciando descarga ({}{}{})...",
-            if kind.eq_ignore_ascii_case("video") { "video" } else { "audio" },
+            if is_audio { "audio" } else { "video" },
             quality_suffix,
             if !selected.is_empty() {
                 format!(", {} elemento(s) seleccionado(s)", selected.len())
@@ -709,6 +828,29 @@ async fn download<R: tauri::Runtime>(
         });
     }
 
+    // The preset is a cap with a fallback (spec/10): if nothing existed at
+    // or below it, yt-dlp downloaded the best available instead. Say so
+    // with the real height so the user is not surprised by a big file.
+    if let Some(cap) = quality_cap {
+        for file in &files {
+            if let Some(height) = probe_height(file) {
+                if height > cap {
+                    let name = std::path::Path::new(file)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| file.clone());
+                    let _ = app.emit(
+                        "log",
+                        format!(
+                            "Aviso de calidad: pediste <={}p pero '{}' quedo a {}p (no habia formato por debajo del tope).",
+                            cap, name, height
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
     let _ = app.emit(
         "log",
         if failed > 0 {
@@ -738,7 +880,7 @@ async fn preview<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> Result<Pr
         return Err("URL invalida".to_string());
     }
 
-    let (program, base_args) = resolve_ytdlp()?;
+    let (program, base_args, _) = resolve_ytdlp()?;
 
     let mut args = base_args.clone();
     args.push("--no-warnings".to_string());
@@ -754,14 +896,24 @@ async fn preview<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> Result<Pr
 
     let _ = app.emit("log", "Obteniendo preview...".to_string());
 
-    let output = async_command(&program)
-        .args(&args)
-        .output()
+    let output =
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            async_command(&program).args(&args).output(),
+        )
         .await
-        .map_err(|e| format!("preview fallo al lanzar: {}", e))?;
+        {
+            Ok(Ok(output)) => output,
+            Ok(Err(e)) => return Err(format!("preview fallo al lanzar: {}", e)),
+            Err(_) => {
+                return Err(
+                    "preview tardo demasiado (60 s); revisa tu conexion o la URL".to_string()
+                )
+            }
+        };
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = decode_output(&output.stderr);
         let last = stderr.lines().last().unwrap_or("").trim().to_string();
         return Err(if last.is_empty() {
             format!("yt-dlp fallo (codigo {:?})", output.status.code())
@@ -770,7 +922,7 @@ async fn preview<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> Result<Pr
         });
     }
 
-    let raw = String::from_utf8_lossy(&output.stdout);
+    let raw = decode_output(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(raw.trim())
         .map_err(|e| format!("preview JSON invalido: {}", e))?;
 
@@ -830,7 +982,7 @@ async fn playlist_entries<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> 
         return Err("URL invalida".to_string());
     }
 
-    let (program, base_args) = resolve_ytdlp()?;
+    let (program, base_args, _) = resolve_ytdlp()?;
 
     let mut args = base_args.clone();
     args.push("--no-warnings".to_string());
@@ -844,14 +996,24 @@ async fn playlist_entries<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> 
 
     let _ = app.emit("log", "Obteniendo titulos de la lista...".to_string());
 
-    let output = async_command(&program)
-        .args(&args)
-        .output()
+    let output =
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(120),
+            async_command(&program).args(&args).output(),
+        )
         .await
-        .map_err(|e| format!("listado fallo al lanzar: {}", e))?;
+        {
+            Ok(Ok(output)) => output,
+            Ok(Err(e)) => return Err(format!("listado fallo al lanzar: {}", e)),
+            Err(_) => {
+                return Err(
+                    "listado tardo demasiado (120 s); revisa tu conexion o la URL".to_string()
+                )
+            }
+        };
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = decode_output(&output.stderr);
         let last = stderr.lines().last().unwrap_or("").trim().to_string();
         return Err(if last.is_empty() {
             format!("no se pudo obtener la lista (codigo {:?})", output.status.code())
@@ -860,7 +1022,7 @@ async fn playlist_entries<R: tauri::Runtime>(app: AppHandle<R>, url: String) -> 
         });
     }
 
-    let raw = String::from_utf8_lossy(&output.stdout);
+    let raw = decode_output(&output.stdout);
     let json: serde_json::Value = serde_json::from_str(raw.trim())
         .map_err(|e| format!("listado JSON invalido: {}", e))?;
 
@@ -988,5 +1150,32 @@ mod tests {
         assert!((overall_progress(0, 42.0, Some(1)) - 42.0).abs() < 1e-9);
         assert!((overall_progress(2, 10.0, None) - 10.0).abs() < 1e-9);
         assert_eq!(overall_progress(4, 0.0, Some(4)), 100.0);
+    }
+
+    #[test]
+    fn kind_accepts_audio_video_and_rejects_unknown() {
+        assert!(parse_kind("audio").unwrap());
+        assert!(parse_kind(" MP3 ").unwrap());
+        assert!(!parse_kind("video").unwrap());
+        assert!(!parse_kind("Mp4").unwrap());
+        for bad in ["", "gif", "audios"] {
+            assert!(parse_kind(bad).is_err(), "{}", bad);
+        }
+    }
+
+    #[test]
+    fn version_compare_is_numeric_not_lexical() {
+        use std::cmp::Ordering;
+        assert_eq!(cmp_version("2026.12.12", "2026.11.23"), Ordering::Greater);
+        assert_eq!(cmp_version("2026.9.1", "2026.12.12"), Ordering::Less);
+        assert_eq!(cmp_version("2026.12.12", "2026.12.12"), Ordering::Equal);
+    }
+
+    #[test]
+    fn probe_height_parses_ffprobe_output() {
+        assert_eq!(parse_probe_height("720\n"), Some(720));
+        assert_eq!(parse_probe_height(" 1080 "), Some(1080));
+        assert_eq!(parse_probe_height(""), None);
+        assert_eq!(parse_probe_height("abc"), None);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "pilldownloader"
-version = "0.3.7"
+version = "0.3.8"
 description = "PillDownloader - escritorio de audio y video de streaming"
 authors = ["PillDownloader"]
 edition = "2021"
